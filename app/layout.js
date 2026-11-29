@@ -1,5 +1,6 @@
 import './globals.css'
 import Providers from './providers'
+import Splash, { SPLASH_SCRIPT } from '@/components/Splash'
 import { BASE } from '@/lib/config'
 
 export const metadata = {
@@ -13,8 +14,9 @@ export const viewport = { themeColor: "#0E7A5F", width: 'device-width', initialS
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="id">
-      <body className="min-h-dvh"><Providers>{children}</Providers></body>
+    <html lang="id" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: SPLASH_SCRIPT }} /></head>
+      <body className="min-h-dvh"><Splash /><Providers>{children}</Providers></body>
     </html>
   )
 }

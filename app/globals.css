@@ -32,3 +32,23 @@ body { @apply bg-canvas font-sans text-base text-ink antialiased; font-feature-s
   .grow-x { animation: grow-x .6s cubic-bezier(.2,.7,.2,1) both; transform-origin: left; }
   @keyframes grow-x { from { transform: scaleX(0); } }
 }
+
+/* ---------------------------------------------------------------- Animasi pembuka (sekali per tab) */
+#splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #fff; pointer-events: none;
+  animation: splash-out .35s ease-in 1.45s forwards; }
+html.no-splash #splash { display: none; }
+.splash-inner { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.splash-mark { width: 96px; height: 96px; overflow: visible; }
+.splash-wallet { transform-box: fill-box; transform-origin: 50% 100%; animation: splash-wallet .45s cubic-bezier(.2,.9,.3,1.3) both; }
+.splash-bill { opacity: 0; }
+.splash-bill-back, .splash-bill-front { opacity: 1; animation: splash-bill .55s cubic-bezier(.2,.9,.25,1.25) both; }
+.splash-bill-back { animation-delay: .3s; }
+.splash-bill-front { animation-delay: .42s; }
+.splash-clasp { transform-box: fill-box; transform-origin: center; animation: splash-pop .3s ease-out .85s both; }
+.splash-word { font-size: 22px; font-weight: 600; letter-spacing: -.02em; color: #111; animation: splash-word .4s ease-out .8s both; }
+.splash-word span { color: #16A34A; }
+@keyframes splash-wallet { from { opacity: 0; transform: translateY(10px) scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes splash-bill { from { transform: translateY(32px); } to { transform: none; } }
+@keyframes splash-pop { 0% { transform: scale(1); } 50% { transform: scale(1.6); } 100% { transform: scale(1); } }
+@keyframes splash-word { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes splash-out { to { opacity: 0; visibility: hidden; } }
