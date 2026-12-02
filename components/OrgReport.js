@@ -1,8 +1,6 @@
 'use client'
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Printer, Download } from 'lucide-react'
-import { useAuth } from '@/app/providers'
-import { useData } from './DataProvider'
 import { Segmented, MonthSwitcher } from './ui'
 import { isDueIn, dueDate } from '@/lib/bills'
 import { rupiah, thisMonth, monthLabel, monthShort, dateShort, todayISO } from '@/lib/format'
@@ -12,9 +10,9 @@ const sum = (l) => l.reduce((s, e) => s + Number(e.amount), 0)
 const byCat = (l) => Object.values(l.reduce((m, e) => { const k = e.category || 'Lainnya'; (m[k] ||= { name: k, amount: 0, count: 0 }); m[k].amount += Number(e.amount); m[k].count++; return m }, {})).sort((a, b) => b.amount - a.amount)
 
 // Laporan kas instansi per bulan / per tahun — siap dicetak atau disimpan sebagai PDF.
-export default function OrgReport({ org }) {
-  const { user } = useAuth()
-  const { orgEntries, orgMembers, bills, billPayments } = useData()
+// data = { entries, members, bills, payments }; author = nama penyusun (ketua/pengelola).
+export default function OrgReport({ org, data, author, actions }) {
+  const { entries: orgEntries, members: orgMembers, bills, payments: billPayments } = data
   const [mode, setMode] = useState('bulan')
   const [month, setMonth] = useState(thisMonth())
   const [year, setYear] = useState(Number(thisMonth().slice(0, 4)))
@@ -78,6 +76,7 @@ export default function OrgReport({ org }) {
           </div>
         )}
         <span className="flex-1" />
+        {actions}
         <button className="btn-secondary" onClick={csv}><Download size={15} /> CSV</button>
         <button className="btn-primary" onClick={() => window.print()}><Printer size={15} /> Cetak / PDF</button>
       </div>
@@ -89,7 +88,7 @@ export default function OrgReport({ org }) {
             <h2 className="text-2xl font-semibold tracking-tight">{org.name}</h2>
             <p className="text-sm text-sub">{[org.unit, periodLabel].filter(Boolean).join(' · ')}</p>
           </div>
-          <p className="text-right text-xs text-sub">Disusun oleh {user.username}{org.role && ` (${org.role})`}<br />Dicetak {dateShort(todayISO())} · MoneyOut</p>
+          <p className="text-right text-xs text-sub">Disusun oleh {author}{org.role && ` (${org.role})`}<br />Dicetak {dateShort(todayISO())} · MoneyOut</p>
         </header>
 
         <section className="mt-6">
@@ -161,7 +160,7 @@ export default function OrgReport({ org }) {
 
         <footer className="mt-10 grid grid-cols-2 gap-8 text-center text-sm print:mt-16">
           <div><p className="text-sub">Mengetahui,</p><p className="mt-16 border-t border-edge pt-1">&nbsp;</p></div>
-          <div><p className="text-sub">Pengelola kas{org.role && `, ${org.role}`}</p><p className="mt-16 border-t border-edge pt-1">{user.username}</p></div>
+          <div><p className="text-sub">Pengelola kas{org.role && `, ${org.role}`}</p><p className="mt-16 border-t border-edge pt-1">{author}</p></div>
         </footer>
       </article>
     </div>

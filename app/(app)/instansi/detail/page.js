@@ -11,6 +11,8 @@ import OrgForm from '@/components/OrgForm'
 import { BillForm, PayBillForm } from '@/components/BillForms'
 import { orgLedger, isDueIn, dueDate, EVERY } from '@/lib/bills'
 import OrgReport from '@/components/OrgReport'
+import ReportShare from '@/components/ReportShare'
+import { useAuth } from '@/app/providers'
 import { rupiah, todayISO, thisMonth, dateShort, monthLabel } from '@/lib/format'
 
 export default function Page() { return <Suspense fallback={null}><OrgDetail /></Suspense> }
@@ -21,6 +23,7 @@ function OrgDetail() {
   const id = useSearchParams().get('id')
   const router = useRouter()
   const data = useData()
+  const { user } = useAuth()
   const org = data.orgs.find((o) => o.id === id)
   const [tab, setTab] = useState('kas')
   const [modal, setModal] = useState(null)
@@ -59,7 +62,7 @@ function OrgDetail() {
       {tab === 'kas' && <Kas L={L} members={members} onDelete={async (e) => tal(await data.removeOrgEntry(e))} />}
       {tab === 'tagihan' && <Tagihan org={org} bills={bills} members={members.filter((m) => m.active)} onTalangan={tal} setModal={setModal} />}
       {tab === 'anggota' && <Anggota members={members} setModal={setModal} />}
-      {tab === 'laporan' && <OrgReport org={org} />}
+      {tab === 'laporan' && <><ReportShare org={org} /><OrgReport org={org} author={user.username} data={{ entries: data.orgEntries, members: data.orgMembers, bills: data.bills, payments: data.billPayments }} /></>}
 
       {modal?.t === 'org' && <OrgForm org={org} onClose={(deleted) => { setModal(null); if (deleted === true) router.push('/instansi/') }} />}
       {modal?.t === 'entry' && <EntryForm org={org} members={members.filter((m) => m.active)} onClose={() => setModal(null)} onTalangan={tal} />}

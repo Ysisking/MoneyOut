@@ -12,7 +12,7 @@ import AssetForm from './AssetForm'
 const DataCtx = createContext(null)
 export const useData = () => useContext(DataCtx)
 
-const EMPTY = { transactions: [], debts: [], payments: [], categories: [], accounts: [], transfers: [], budgets: [], assets: [], orgs: [], orgMembers: [], orgEntries: [], bills: [], billPayments: [], missing: [] }
+const EMPTY = { transactions: [], debts: [], payments: [], categories: [], accounts: [], transfers: [], budgets: [], assets: [], orgs: [], orgMembers: [], orgEntries: [], bills: [], billPayments: [], reportShares: [], missing: [] }
 
 export default function DataProvider({ userId, children }) {
   const [data, setData] = useState(EMPTY)
@@ -50,7 +50,7 @@ export default function DataProvider({ userId, children }) {
     setData((d) => {
       const next = { ...d, [table]: d[table].filter((r) => r.id !== id) }
       if (table === 'debts') next.payments = d.payments.filter((p) => p.debt_id !== id)
-      if (table === 'orgs') { for (const k of ['orgMembers', 'orgEntries', 'bills']) next[k] = d[k].filter((r) => r.org_id !== id) }
+      if (table === 'orgs') { for (const k of ['orgMembers', 'orgEntries', 'bills', 'reportShares']) next[k] = d[k].filter((r) => r.org_id !== id) }
       if (table === 'bills') next.billPayments = d.billPayments.filter((p) => p.bill_id !== id)
       if (table === 'accounts') next.transfers = d.transfers.filter((t) => t.from_account_id !== id && t.to_account_id !== id)
       return next

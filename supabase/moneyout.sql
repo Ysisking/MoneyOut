@@ -580,3 +580,44 @@ begin
     execute format('create policy %I on public.%I for all to authenticated using (user_id = (select auth.uid()) and (select public.mo_is_active())) with check (user_id = (select auth.uid()) and (select public.mo_is_active())%s)', t || '_own', t, extra);
   end loop;
 end $$;
+
+-- ---------------------------------------------------------------- Link laporan hanya-lihat untuk anggota instansi
+-- Pemilik membuat token acak; siapa pun yang memegang link bisa MELIHAT laporan kas instansi itu tanpa login.
+create table if not exists public.mo_report_shares (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  org_id uuid not null references public.mo_orgs (id) on delete cascade,
+  token text not null unique check (token ~ '^[A-Za-z0-9_-]{24,64}$'),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create index if not exists mo_report_shares_org on public.mo_report_shares (org_id);
+alter table public.mo_report_shares enable row level security;
+drop policy if exists mo_report_shares_own on public.mo_report_shares;
+create policy mo_report_shares_own on public.mo_report_shares for all to authenticated
+  using (user_id = (select auth.uid()) and (select public.mo_is_active()))
+  with check (user_id = (select auth.uid()) and (select public.mo_is_active()) and public.mo_owns_org(org_id));
+
+-- Data laporan untuk pemegang link (tanpa login). Hanya data instansi tersebut; tanpa nomor HP anggota.
+create or replace function public.mo_public_report(p_token text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare v_share public.mo_report_shares; v_org public.mo_orgs; v_owner public.mo_profiles;
+begin
+  if p_token is null or p_token !~ '^[A-Za-z0-9_-]{24,64}$' then return null; end if;
+  select * into v_share from public.mo_report_shares where token = p_token and active;
+  if not found then return null; end if;
+  select * into v_owner from public.mo_profiles where id = v_share.user_id;
+  if not found or v_owner.status in ('blocked', 'frozen') then return null; end if;
+  select * into v_org from public.mo_orgs where id = v_share.org_id;
+  return jsonb_build_object(
+    'org', jsonb_build_object('id', v_org.id, 'name', v_org.name, 'unit', v_org.unit, 'role', v_org.role),
+    'author', v_owner.username,
+    'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'org_id', org_id, 'name', name, 'role', role, 'active', active)), '[]'::jsonb) from public.mo_org_members where org_id = v_org.id),
+    'entries', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'org_id', org_id, 'kind', kind, 'source', source, 'category', category, 'amount', amount, 'date', date, 'note', note, 'member_id', member_id, 'created_at', created_at)), '[]'::jsonb) from public.mo_org_entries where org_id = v_org.id),
+    'bills', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'org_id', org_id, 'name', name, 'kind', kind, 'amount', amount, 'day', day, 'every_months', every_months, 'start_month', start_month, 'active', active)), '[]'::jsonb) from public.mo_bills where org_id = v_org.id and kind = 'iuran'),
+    'payments', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'bill_id', p.bill_id, 'period', p.period, 'member_id', p.member_id, 'amount', p.amount, 'date', p.date)), '[]'::jsonb)
+                 from public.mo_bill_payments p join public.mo_bills b on b.id = p.bill_id where b.org_id = v_org.id and b.kind = 'iuran')
+  );
+end $$;
+revoke all on function public.mo_public_report(text) from public;
+grant execute on function public.mo_public_report(text) to anon, authenticated;
