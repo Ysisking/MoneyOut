@@ -10,6 +10,7 @@ import AccountSelect from '@/components/AccountPicker'
 import OrgForm from '@/components/OrgForm'
 import { BillForm, PayBillForm } from '@/components/BillForms'
 import { orgLedger, isDueIn, dueDate, EVERY } from '@/lib/bills'
+import OrgReport from '@/components/OrgReport'
 import { rupiah, todayISO, thisMonth, dateShort, monthLabel } from '@/lib/format'
 
 export default function Page() { return <Suspense fallback={null}><OrgDetail /></Suspense> }
@@ -54,10 +55,11 @@ function OrgDetail() {
         </div>
       </section>
 
-      <Segmented className="mb-4" value={tab} onChange={setTab} options={[{ value: 'kas', label: 'Kas', count: L.list.length }, { value: 'tagihan', label: 'Iuran & tagihan', count: bills.length }, { value: 'anggota', label: 'Anggota', count: members.filter((m) => m.active).length }]} />
+      <Segmented className="mb-4" value={tab} onChange={setTab} options={[{ value: 'kas', label: 'Kas', count: L.list.length }, { value: 'tagihan', label: 'Iuran & tagihan', count: bills.length }, { value: 'anggota', label: 'Anggota', count: members.filter((m) => m.active).length }, { value: 'laporan', label: 'Laporan' }]} />
       {tab === 'kas' && <Kas L={L} members={members} onDelete={async (e) => tal(await data.removeOrgEntry(e))} />}
       {tab === 'tagihan' && <Tagihan org={org} bills={bills} members={members.filter((m) => m.active)} onTalangan={tal} setModal={setModal} />}
       {tab === 'anggota' && <Anggota members={members} setModal={setModal} />}
+      {tab === 'laporan' && <OrgReport org={org} />}
 
       {modal?.t === 'org' && <OrgForm org={org} onClose={(deleted) => { setModal(null); if (deleted === true) router.push('/instansi/') }} />}
       {modal?.t === 'entry' && <EntryForm org={org} members={members.filter((m) => m.active)} onClose={() => setModal(null)} onTalangan={tal} />}

@@ -52,3 +52,13 @@ html.no-splash #splash { display: none; }
 @keyframes splash-pop { 0% { transform: scale(1); } 50% { transform: scale(1.6); } 100% { transform: scale(1); } }
 @keyframes splash-word { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
+
+/* ---------------------------------------------------------------- Cetak laporan */
+@media print {
+  @page { margin: 14mm; }
+  body * { visibility: hidden; }
+  #org-report, #org-report * { visibility: visible; }
+  #org-report { position: absolute; left: 0; top: 0; width: 100%; border: 0; padding: 0; }
+  .no-print, #splash { display: none !important; }
+  #org-report tr, #org-report section { break-inside: avoid; }
+}
