@@ -57,6 +57,8 @@ export default function Dasbor() {
     .filter((x) => !x.done && x.d.due_date && daysUntil(x.d.due_date) <= 7)
     .sort((a, b) => a.d.due_date.localeCompare(b.d.due_date)), [debts, payments])
   const billsDue = useMemo(() => dueSoon(data.bills, data.billPayments), [data.bills, data.billPayments])
+  const piutangAktif = useMemo(() => debts.filter((d) => d.kind === 'piutang').map((d) => ({ d, ...debtInfo(d, payments) })).filter((x) => !x.done), [debts, payments])
+  const pm = ai.piutang
   const attention = ai.risks.filter((r) => !/^Hutang ke/.test(r.title)).slice(0, 3)
   const empty = !transactions.length
   const today = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -161,6 +163,24 @@ export default function Dasbor() {
                 })}
                 {attention.map((it, i) => <Insight key={i} item={it} compact />)}
               </ul>
+            </section>
+          )}
+
+          {(piutangAktif.length > 0 || pm.lent > 0 || pm.returned > 0) && (
+            <section className="panel p-5">
+              <SectionTitle action={<Link href="/hutang-piutang/" className="text-sm font-medium text-sub hover:text-ink">Rincian</Link>}>Piutang</SectionTitle>
+              <p className="text-sm text-sub">Belum kembali · {piutangAktif.length} orang</p>
+              <p className="num mt-0.5 text-xl font-semibold tracking-tight">{rupiah(piutangAktif.reduce((s, x) => s + x.remaining, 0))}</p>
+              {(pm.lent > 0 || pm.returned > 0) && (
+                <dl className="mt-4 space-y-2 border-t border-line pt-3 text-sm">
+                  <p className="text-xs font-medium uppercase tracking-wide text-faint capitalize">{monthShort(month)}</p>
+                  {pm.lent > 0 && <div className="flex justify-between"><dt className="text-sub">Dipinjamkan</dt><dd className="num font-medium">{rupiah(pm.lent)}</dd></div>}
+                  {pm.fromWallet > 0 && <div className="flex justify-between pl-3"><dt className="text-sub">dari saldo dompet</dt><dd className="num">{rupiah(pm.fromWallet)}</dd></div>}
+                  {pm.savings.map((x) => <div key={x.name} className="flex justify-between pl-3"><dt className="text-warn">dari simpanan {x.name}</dt><dd className="num text-warn">{rupiah(x.amount)}</dd></div>)}
+                  {pm.returned > 0 && <div className="flex justify-between"><dt className="text-sub">Sudah kembali</dt><dd className="num font-medium text-pos">+{rupiah(pm.returned)}</dd></div>}
+                </dl>
+              )}
+              <p className="mt-3 text-xs text-faint">Dipotong dari dompet dulu, lalu simpanan. Investasi & saham tidak disentuh.</p>
             </section>
           )}
 

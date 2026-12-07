@@ -8,7 +8,7 @@ import CategoryBars from './CategoryBars'
 import { SpendCalendar, BudgetList } from './Widgets'
 import { KINDS, iconFor } from '@/lib/categories'
 import { rupiah, thisMonth, shiftMonth, daysInMonth, todayISO, dateLong, monthShort } from '@/lib/format'
-import { total, ofKind, inMonth, byCategory, registerRows, budgetStatus, dailySpend } from '@/lib/stats'
+import { total, ofKind, inMonth, byCategory, registerRows, budgetStatus, dailySpend, savingsByCategory } from '@/lib/stats'
 
 const DESC = {
   pemasukan: 'Gaji, freelance, bonus, dan uang masuk lainnya.',
@@ -31,7 +31,7 @@ export default function TxPage({ kind }) {
   const monthTx = useMemo(() => inMonth(mine, month), [mine, month])
   const prevSum = useMemo(() => total(inMonth(mine, shiftMonth(month, -1))), [mine, month])
   const cats = useMemo(() => byCategory(monthTx), [monthTx])
-  const allTime = useMemo(() => byCategory(mine), [mine])
+  const allTime = useMemo(() => (kind === 'simpanan' ? savingsByCategory(transactions) : byCategory(mine)), [kind, mine, transactions])
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase()
     return registerRows(data, { kind }).filter((r) => r.date.startsWith(month) && (!cat || r.category === cat) && (!day || r.date === day)
@@ -97,7 +97,7 @@ export default function TxPage({ kind }) {
                   const Icon = iconFor(kind, c.name)
                   return <li key={c.name} className="flex items-center gap-2.5 py-2.5 text-sm"><Icon size={15} strokeWidth={1.8} className="text-sub" /><span className="flex-1">{c.name}</span><span className="num font-medium">{rupiah(c.amount)}</span></li>
                 })}
-                <li className="flex justify-between pt-2.5 text-sm font-medium"><span>Total</span><span className="num">{rupiah(total(mine))}</span></li>
+                <li className="flex justify-between pt-2.5 text-sm font-medium"><span>Total</span><span className="num">{rupiah(total(allTime))}</span></li>
               </ul>
             </section>
           )}

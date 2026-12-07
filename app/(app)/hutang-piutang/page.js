@@ -6,6 +6,8 @@ import { Modal, Segmented, EmptyState, ErrorText, PageHeader, Progress } from '@
 import AmountInput from '@/components/AmountInput'
 import { rupiah, todayISO, dateShort, daysUntil } from '@/lib/format'
 import { debtInfo } from '@/lib/stats'
+import AccountSelect from '@/components/AccountPicker'
+import { planFunding, applyFunding, linkedTx, debtTag, payTag, returnTx, wallets } from '@/lib/piutang'
 
 const KIND = {
   hutang: { label: 'Hutang', tab: 'Hutang saya', who: 'Pemberi pinjaman', desc: 'Uang yang kamu pinjam', pay: 'Catat pembayaran', placeholder: 'Mas Andi, koperasi kantor' },
@@ -76,7 +78,12 @@ export default function HutangPiutang() {
 }
 
 function DebtRow({ r, onEdit, onPay }) {
-  const { remove } = useData()
+  const { remove, transactions } = useData()
+  async function delPay(p) {
+    if (!confirm('Hapus pembayaran ini?')) return
+    for (const t of linkedTx(transactions, payTag(r.d.id, p.id))) await remove('transactions', t.id)
+    await remove('payments', p.id)
+  }
   const [open, setOpen] = useState(false)
   const { d, paid, remaining, done, progress } = r
   const due = dueText(d, done)
@@ -108,7 +115,7 @@ function DebtRow({ r, onEdit, onPay }) {
             <li key={p.id} className="flex items-center gap-3 px-3.5 py-2">
               <span className="flex-1 text-sub">{dateShort(p.date)}{p.note && ` · ${p.note}`}</span>
               <span className="num font-medium">{rupiah(p.amount)}</span>
-              <button onClick={() => confirm('Hapus pembayaran ini?') && remove('payments', p.id)} className="rounded p-1 text-faint hover:text-neg" aria-label="Hapus pembayaran"><Trash2 size={14} /></button>
+              <button onClick={() => delPay(p)} className="rounded p-1 text-faint hover:text-neg" aria-label="Hapus pembayaran"><Trash2 size={14} /></button>
             </li>
           ))}
         </ul>
@@ -117,8 +124,33 @@ function DebtRow({ r, onEdit, onPay }) {
   )
 }
 
+// Pratinjau dari mana uang piutang akan diambil.
+function FundingPreview({ plan }) {
+  if (!plan.steps.length && !plan.shortfall) return null
+  return (
+    <div className="rounded-lg bg-subtle px-3.5 py-3 text-sm">
+      <ul className="space-y-1.5">
+        {plan.steps.map((s, i) => (
+          <li key={i} className="flex justify-between gap-3">
+            <span className="text-sub">{s.type === 'wallet' ? `Saldo ${s.name}` : `Simpanan ${s.category}`}</span>
+            <span className="num font-medium">−{rupiah(s.amount)}</span>
+          </li>
+        ))}
+        {plan.shortfall > 0 && (
+          <li className="flex justify-between gap-3 text-neg"><span>Kurang — {plan.via.name} jadi minus</span><span className="num font-medium">−{rupiah(plan.shortfall)}</span></li>
+        )}
+      </ul>
+      <p className="mt-2 border-t border-line pt-2 text-xs text-faint">
+        Dompet dipotong lebih dulu; simpanan (Tabungan → Simpanan Lain → Dana Darurat) baru dipakai bila saldo dompet habis.
+        {plan.protectedSum > 0 ? ` Investasi, saham, emas & deposito (${rupiah(plan.protectedSum)}) tidak disentuh.` : ' Investasi, saham, emas & deposito tidak pernah disentuh.'}
+      </p>
+    </div>
+  )
+}
+
 function DebtForm({ init, defaultKind, onClose }) {
-  const { save, remove } = useData()
+  const data = useData()
+  const { save, remove, transactions } = data
   const d = init.debt
   const [kind, setKind] = useState(d?.kind || init.kind || defaultKind)
   const [person, setPerson] = useState(d?.person || '')
@@ -130,6 +162,18 @@ function DebtForm({ init, defaultKind, onClose }) {
   const [err, setErr] = useState('')
   const [confirmDel, setConfirmDel] = useState(false)
 
+  // Transaksi pemotongan yang sudah tertaut ke piutang ini (bila ada).
+  const linked = useMemo(() => (d ? linkedTx(transactions, debtTag(d.id)) : []), [d, transactions])
+  const funded = linked.length > 0
+  const ws = useMemo(() => wallets(data), [data])
+  const firstOut = linked.find((t) => t.kind === 'pengeluaran')
+  const [auto, setAuto] = useState(!d)
+  const [from, setFrom] = useState(firstOut?.account_id ?? ws.slice().sort((a, b) => b.balance - a.balance)[0]?.id ?? null)
+  // Piutang baru: potong seluruhnya. Piutang lama yang sudah dipotong: potong selisih kenaikannya.
+  const extra = kind !== 'piutang' ? 0 : !d ? amount : funded ? Math.max(0, amount - Number(d.amount)) : 0
+  const plan = useMemo(() => planFunding(extra, data, from), [extra, data, from])
+  const showAuto = kind === 'piutang' && (!d || funded) && extra > 0
+
   async function submit(e) {
     e.preventDefault()
     if (!person.trim()) return setErr(`Isi nama ${KIND[kind].who.toLowerCase()}.`)
@@ -137,20 +181,32 @@ function DebtForm({ init, defaultKind, onClose }) {
     if (due && due < date) return setErr('Jatuh tempo tidak boleh sebelum tanggal pinjam.')
     setBusy(true); setErr('')
     try {
-      await save('debts', { ...(d ? { id: d.id } : {}), kind, person: person.trim(), amount, date, due_date: due || null, note: note.trim() })
+      const saved = await save('debts', { ...(d ? { id: d.id } : {}), kind, person: person.trim(), amount, date, due_date: due || null, note: note.trim() })
+      if (funded && kind !== 'piutang') {
+        // Berubah jadi hutang: batalkan pemotongan otomatis.
+        for (const t of linked) await remove('transactions', t.id)
+      } else if (showAuto && (auto || funded)) {
+        await applyFunding(save, plan, { debt: saved, date })
+      } else if (funded && amount < Number(d.amount)) {
+        // Nominal piutang dikurangi: selisihnya kembali ke dompet asal.
+        await save('transactions', returnTx(saved, { amount: Number(d.amount) - amount, date: todayISO(), accountId: firstOut?.account_id }))
+      }
       onClose()
     } catch (e2) { setErr(e2.message); setBusy(false) }
   }
   async function del() {
     if (!confirmDel) return setConfirmDel(true)
     setBusy(true)
-    try { await remove('debts', d.id); onClose() } catch (e2) { setErr(e2.message); setBusy(false) }
+    try {
+      for (const t of linked) await remove('transactions', t.id)
+      await remove('debts', d.id); onClose()
+    } catch (e2) { setErr(e2.message); setBusy(false) }
   }
 
   return (
     <Modal open onClose={onClose} title={d ? `Ubah ${KIND[kind].label.toLowerCase()}` : 'Hutang atau piutang baru'}
       footer={<>
-        {d && <button className="btn-danger mr-auto" onClick={del} disabled={busy}>{confirmDel ? 'Klik lagi untuk hapus' : 'Hapus'}</button>}
+        {d && <button className="btn-danger mr-auto" onClick={del} disabled={busy}>{confirmDel ? (funded ? 'Klik lagi — saldo dikembalikan' : 'Klik lagi untuk hapus') : 'Hapus'}</button>}
         <button className="btn-secondary" onClick={onClose}>Batal</button>
         <button form="debt-form" className="btn-primary" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
       </>}>
@@ -158,11 +214,28 @@ function DebtForm({ init, defaultKind, onClose }) {
         <Segmented className="flex w-full" value={kind} onChange={setKind} options={[{ value: 'hutang', label: 'Saya meminjam' }, { value: 'piutang', label: 'Saya meminjamkan' }]} />
         <div><label className="field-label" htmlFor="person">{KIND[kind].who}</label><input id="person" className="input" maxLength={60} placeholder={KIND[kind].placeholder} value={person} onChange={(e) => setPerson(e.target.value)} /></div>
         <AmountInput label="Jumlah" align="left" value={amount} onChange={setAmount} quick={false} />
+        {showAuto && (
+          <div className="space-y-3">
+            {!funded && (
+              <label className="flex items-start gap-2.5 text-sm">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-ink" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+                <span><span className="font-medium">Potong otomatis dari saldo</span><span className="block text-sub">Uang yang dipinjamkan keluar dari dompetmu, jadi saldo tetap sesuai kenyataan.</span></span>
+              </label>
+            )}
+            {(auto || funded) && (
+              <>
+                {ws.length > 1 && <AccountSelect id="d-from" label="Ambil dulu dari" accounts={ws.filter((w) => w.id)} value={from} onChange={setFrom} />}
+                <FundingPreview plan={plan} />
+              </>
+            )}
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div><label className="field-label" htmlFor="d-date">Tanggal</label><input id="d-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <div><label className="field-label" htmlFor="d-due">Jatuh tempo <span className="font-normal text-faint">(opsional)</span></label><input id="d-due" type="date" className="input" value={due} min={date} onChange={(e) => setDue(e.target.value)} /></div>
         </div>
         <div><label className="field-label" htmlFor="d-note">Catatan</label><input id="d-note" className="input" maxLength={200} placeholder="Untuk servis motor, dicicil 3 kali" value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        {d && funded && kind === 'piutang' && amount < Number(d.amount) && <p className="text-sm text-sub">Selisih {rupiah(Number(d.amount) - amount)} akan dikembalikan ke saldo dompet.</p>}
         <ErrorText>{err}</ErrorText>
       </form>
     </Modal>
@@ -170,7 +243,13 @@ function DebtForm({ init, defaultKind, onClose }) {
 }
 
 function PaymentForm({ r, onClose }) {
-  const { save } = useData()
+  const data = useData()
+  const { save, transactions } = data
+  const isPiutang = r.d.kind === 'piutang'
+  const ws = useMemo(() => wallets(data).filter((w) => w.id), [data])
+  const firstOut = useMemo(() => linkedTx(transactions, debtTag(r.d.id)).find((t) => t.kind === 'pengeluaran'), [transactions, r.d.id])
+  const [toWallet, setToWallet] = useState(!!firstOut)
+  const [acc, setAcc] = useState(firstOut?.account_id ?? ws[0]?.id ?? null)
   const [amount, setAmount] = useState(r.remaining)
   const [date, setDate] = useState(todayISO())
   const [note, setNote] = useState('')
@@ -182,7 +261,11 @@ function PaymentForm({ r, onClose }) {
     if (!amount) return setErr('Isi nominalnya.')
     if (amount > r.remaining) return setErr(`Melebihi sisa ${rupiah(r.remaining)}.`)
     setBusy(true); setErr('')
-    try { await save('payments', { debt_id: r.d.id, amount, date, note: note.trim() }); onClose() } catch (e2) { setErr(e2.message); setBusy(false) }
+    try {
+      const p = await save('payments', { debt_id: r.d.id, amount, date, note: note.trim() })
+      if (isPiutang && toWallet) await save('transactions', returnTx(r.d, { amount, date, accountId: acc, payId: p.id }))
+      onClose()
+    } catch (e2) { setErr(e2.message); setBusy(false) }
   }
 
   return (
@@ -194,6 +277,15 @@ function PaymentForm({ r, onClose }) {
           <div><label className="field-label" htmlFor="p-date">Tanggal</label><input id="p-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <div><label className="field-label" htmlFor="p-note">Catatan</label><input id="p-note" className="input" maxLength={200} placeholder="Cicilan ke-1" value={note} onChange={(e) => setNote(e.target.value)} /></div>
         </div>
+        {isPiutang && (
+          <div className="space-y-3">
+            <label className="flex items-start gap-2.5 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-ink" checked={toWallet} onChange={(e) => setToWallet(e.target.checked)} />
+              <span><span className="font-medium">Masukkan ke saldo dompet</span><span className="block text-sub">Dicatat sebagai &ldquo;Piutang Kembali&rdquo; — bukan pemasukan, jadi analisis tetap akurat.</span></span>
+            </label>
+            {toWallet && ws.length > 1 && <AccountSelect id="p-acc" label="Masuk ke" accounts={ws} value={acc} onChange={setAcc} />}
+          </div>
+        )}
         <ErrorText>{err}</ErrorText>
       </form>
     </Modal>
