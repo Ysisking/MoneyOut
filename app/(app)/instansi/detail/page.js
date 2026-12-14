@@ -12,6 +12,8 @@ import { BillForm, PayBillForm } from '@/components/BillForms'
 import { orgLedger, isDueIn, dueDate, EVERY } from '@/lib/bills'
 import OrgReport from '@/components/OrgReport'
 import ReportShare from '@/components/ReportShare'
+import { ArrearsTab, StatusForm, StatusChip } from '@/components/Arrears'
+import { arrears, periodStatus } from '@/lib/arrears'
 import { useAuth } from '@/app/providers'
 import { rupiah, todayISO, thisMonth, dateShort, monthLabel } from '@/lib/format'
 
@@ -29,6 +31,7 @@ function OrgDetail() {
   const [modal, setModal] = useState(null)
   const [notice, setNotice] = useState('')
   const L = useMemo(() => orgLedger(id, data.orgEntries), [id, data.orgEntries])
+  const A = useMemo(() => arrears(id, { members: data.orgMembers, bills: data.bills, payments: data.billPayments, dues: data.orgDues }), [id, data.orgMembers, data.bills, data.billPayments, data.orgDues])
   if (!org) return <EmptyState icon={Building2} title="Profil instansi tidak ditemukan" action={<Link href="/instansi/" className="btn-secondary">Kembali</Link>} />
   const members = data.orgMembers.filter((m) => m.org_id === id)
   const bills = data.bills.filter((b) => b.org_id === id)
@@ -58,18 +61,20 @@ function OrgDetail() {
         </div>
       </section>
 
-      <Segmented className="mb-4" value={tab} onChange={setTab} options={[{ value: 'kas', label: 'Kas', count: L.list.length }, { value: 'tagihan', label: 'Iuran & tagihan', count: bills.length }, { value: 'anggota', label: 'Anggota', count: members.filter((m) => m.active).length }, { value: 'laporan', label: 'Laporan' }]} />
+      <div className="mb-4 overflow-x-auto"><Segmented value={tab} onChange={setTab} options={[{ value: 'kas', label: 'Kas', count: L.list.length }, { value: 'tagihan', label: 'Iuran & tagihan', count: bills.length }, { value: 'tunggakan', label: 'Tunggakan', count: A.count }, { value: 'anggota', label: 'Anggota', count: members.filter((m) => m.active).length }, { value: 'laporan', label: 'Laporan' }]} /></div>
       {tab === 'kas' && <Kas L={L} members={members} onDelete={async (e) => tal(await data.removeOrgEntry(e))} />}
       {tab === 'tagihan' && <Tagihan org={org} bills={bills} members={members.filter((m) => m.active)} onTalangan={tal} setModal={setModal} />}
+      {tab === 'tunggakan' && <ArrearsTab org={org} members={members} onTalangan={tal} />}
       {tab === 'anggota' && <Anggota members={members} setModal={setModal} />}
-      {tab === 'laporan' && <><ReportShare org={org} /><OrgReport org={org} author={user.username} data={{ entries: data.orgEntries, members: data.orgMembers, bills: data.bills, payments: data.billPayments }} /></>}
+      {tab === 'laporan' && <><ReportShare org={org} /><OrgReport org={org} author={user.username} data={{ entries: data.orgEntries, members: data.orgMembers, bills: data.bills, payments: data.billPayments, dues: data.orgDues }} /></>}
 
       {modal?.t === 'org' && <OrgForm org={org} onClose={(deleted) => { setModal(null); if (deleted === true) router.push('/instansi/') }} />}
       {modal?.t === 'entry' && <EntryForm org={org} members={members.filter((m) => m.active)} onClose={() => setModal(null)} onTalangan={tal} />}
       {modal?.t === 'repay' && <Repay org={org} L={L} onClose={() => setModal(null)} />}
       {modal?.t === 'member' && <MemberForm org={org} member={modal.member} onClose={() => setModal(null)} />}
       {modal?.t === 'bill' && <BillForm bill={modal.bill} orgId={org.id} onClose={() => setModal(null)} />}
-      {modal?.t === 'pay' && <PayBillForm bill={modal.bill} period={modal.period} member={modal.member} onClose={() => setModal(null)} onDone={tal} />}
+      {modal?.t === 'pay' && <PayBillForm bill={modal.bill} period={modal.period} member={modal.member} amount={modal.amount} onClose={() => setModal(null)} onDone={tal} />}
+      {modal?.t === 'status' && <StatusForm target={modal.target} onClose={() => setModal(null)} onDone={tal} />}
     </div>
   )
 }
@@ -106,6 +111,7 @@ function Tagihan({ org, bills, members, onTalangan, setModal }) {
   const [month, setMonth] = useState(thisMonth())
   const paid = (b, memberId) => billPayments.find((p) => p.bill_id === b.id && p.period === month && (memberId ? p.member_id === memberId : !p.member_id))
   const quickPaid = async (b, m) => onTalangan(await payBill(b, month, { amount: Number(b.amount), date: todayISO(), memberId: m.id }))
+  const st = (b, m) => periodStatus(b, m.id, month, billPayments)
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -125,8 +131,8 @@ function Tagihan({ org, bills, members, onTalangan, setModal }) {
         )
         if (!due || !b.active) return <section key={b.id} className="panel overflow-hidden opacity-70">{head}<p className="px-5 py-3 text-sm text-sub">{b.active ? `Tidak ada tagihan di ${monthLabel(month)}.` : 'Tagihan nonaktif.'}</p></section>
         if (b.kind === 'iuran') {
-          const done = members.filter((m) => paid(b, m.id)?.amount > 0)
-          const total = done.reduce((s, m) => s + Number(paid(b, m.id).amount), 0)
+          const done = members.filter((m) => st(b, m).status === 'lunas')
+          const total = members.reduce((s, m) => s + st(b, m).paid, 0)
           return (
             <section key={b.id} className="panel overflow-hidden">
               {head}
@@ -134,15 +140,17 @@ function Tagihan({ org, bills, members, onTalangan, setModal }) {
               {members.length ? (
                 <ul className="divide-y divide-line">
                   {members.map((m) => {
-                    const p = paid(b, m.id)
+                    const s = st(b, m)
+                    const late = s.due < todayISO()
                     return (
-                      <li key={m.id} className="flex items-center gap-3 px-5 py-2.5">
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-subtle text-xs font-semibold uppercase">{p?.amount ? <Check size={14} className="text-pos" /> : m.name.slice(0, 2)}</span>
-                        <span className="min-w-0 flex-1 truncate text-sm"><span className="font-medium">{m.name}</span>{m.role && <span className="text-sub"> · {m.role}</span>}</span>
-                        {p ? (
+                      <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5">
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-subtle text-xs font-semibold uppercase">{s.status === 'lunas' ? <Check size={14} className="text-pos" /> : m.name.slice(0, 2)}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm"><span className="font-medium">{m.name}</span>{m.role && <span className="text-sub"> · {m.role}</span>}{late && (s.status === 'belum' || s.status === 'sebagian') && <span className="text-neg"> · nunggak {rupiah(s.rest)}</span>}</span>
+                        {s.status !== 'belum' ? (
                           <>
-                            <span className={`text-sm ${p.amount ? 'text-pos' : 'text-faint'}`}>{p.amount ? `Lunas ${dateShort(p.date).replace(/ \d{4}$/, '')}` : 'Dibebaskan'}</span>
-                            <button className="btn-ghost h-7 px-2 text-xs" onClick={async () => onTalangan(await undoPayment(p))} title="Batalkan"><Undo2 size={13} /></button>
+                            {s.status === 'lunas' && <span className="text-sm text-pos">{dateShort(s.lastDate).replace(/ \d{4}$/, '')}</span>}
+                            <StatusChip status={s.status} paid={s.paid} onClick={() => setModal({ t: 'status', target: { kind: 'auto', bill: b, period: month, member: m } })} />
+                            {s.status === 'sebagian' && <button className="btn-primary h-7 px-2.5 text-xs" onClick={() => setModal({ t: 'pay', bill: b, period: month, member: m, amount: s.rest })}><Check size={13} /> Lunasi {rupiah(s.rest)}</button>}
                           </>
                         ) : (
                           <>
@@ -263,14 +271,14 @@ function Repay({ org, L, onClose }) {
 }
 
 function MemberForm({ org, member, onClose }) {
-  const { save, remove, billPayments, orgEntries } = useData()
+  const { save, remove, billPayments, orgEntries, orgDues } = useData()
   const [name, setName] = useState(member?.name || '')
   const [role, setRole] = useState(member?.role || '')
   const [phone, setPhone] = useState(member?.phone || '')
   const [active, setActive] = useState(member ? member.active : true)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const used = member && (billPayments.some((p) => p.member_id === member.id) || orgEntries.some((e) => e.member_id === member.id))
+  const used = member && (billPayments.some((p) => p.member_id === member.id) || orgEntries.some((e) => e.member_id === member.id) || orgDues.some((d) => d.member_id === member.id))
   async function submit(e) {
     e.preventDefault()
     if (!name.trim()) return setErr('Isi nama anggota.')
@@ -278,7 +286,7 @@ function MemberForm({ org, member, onClose }) {
     try { await save('orgMembers', { ...(member ? { id: member.id } : {}), org_id: org.id, name: name.trim(), role: role.trim(), phone: phone.replace(/[^\d+]/g, '').slice(0, 20), active }); onClose() } catch (e2) { setErr(e2.message); setBusy(false) }
   }
   async function del() {
-    if (used) return setErr('Anggota ini punya riwayat iuran. Nonaktifkan saja agar riwayatnya tetap ada.')
+    if (used) return setErr('Anggota ini punya riwayat iuran atau tunggakan. Nonaktifkan saja agar riwayatnya tetap ada.')
     setBusy(true)
     try { await remove('orgMembers', member.id); onClose() } catch (e2) { setErr(e2.message); setBusy(false) }
   }

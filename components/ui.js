@@ -46,7 +46,7 @@ export function Segmented({ options, value, onChange, className = '', size = 'md
   return (
     <div className={`inline-flex rounded-lg bg-well p-0.5 ${className}`} role="tablist">
       {options.map((o) => (
-        <button key={o.value} role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)}
+        <button key={o.value} type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)}
           className={`flex-1 whitespace-nowrap rounded-md font-medium transition ${size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'} ${value === o.value ? 'bg-canvas text-ink shadow-[0_1px_2px_rgba(0,0,0,.08)]' : 'text-sub hover:text-ink'}`}>
           {o.label}{o.count != null && <span className="ml-1.5 text-faint">{o.count}</span>}
         </button>

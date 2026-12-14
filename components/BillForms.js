@@ -90,9 +90,9 @@ export function BillForm({ bill, orgId = null, template, onClose }) {
   )
 }
 
-export function PayBillForm({ bill, period, member, onClose, onDone }) {
+export function PayBillForm({ bill, period, member, amount: initAmount, onClose, onDone }) {
   const { payBill, balances } = useData()
-  const [amount, setAmount] = useState(Number(bill.amount))
+  const [amount, setAmount] = useState(initAmount || Number(bill.amount))
   const [date, setDate] = useState(todayISO())
   const [account, setAccount] = useState(bill.account_id || balances[0]?.id)
   const [busy, setBusy] = useState(false)

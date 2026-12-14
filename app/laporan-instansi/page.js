@@ -39,7 +39,7 @@ function PublicReport() {
         {r && (
           <>
             <p className="no-print mb-4 text-sm text-sub">Laporan kas yang dibagikan <span className="text-ink">{r.author}</span>{r.org.role && ` (${r.org.role})`}. Kamu bisa melihat, mencetak, dan mengunduhnya, tapi tidak bisa mengubah isinya.</p>
-            <OrgReport org={r.org} author={r.author} data={{ entries: r.entries, members: r.members, bills: r.bills, payments: r.payments }} />
+            <OrgReport org={r.org} author={r.author} data={{ entries: r.entries, members: r.members, bills: r.bills, payments: r.payments, dues: r.dues || [] }} />
           </>
         )}
         <p className="no-print mt-8 text-center text-xs text-faint">© {new Date().getFullYear()} gammaproject · MoneyOut</p>

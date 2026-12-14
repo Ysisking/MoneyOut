@@ -581,6 +581,40 @@ begin
   end loop;
 end $$;
 
+-- ---------------------------------------------------------------- Tunggakan anggota (catatan manual)
+-- Tunggakan iuran dihitung otomatis dari jadwal iuran & pembayarannya. Tabel ini untuk tunggakan yang
+-- dicatat sendiri oleh pengelola (mis. tunggakan sebelum memakai MoneyOut), lengkap dengan statusnya.
+create table if not exists public.mo_org_dues (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  org_id uuid not null references public.mo_orgs (id) on delete cascade,
+  member_id uuid not null references public.mo_org_members (id) on delete cascade,
+  bill_id uuid references public.mo_bills (id) on delete set null,
+  amount numeric(15, 2) not null check (amount > 0),                        -- nominal tertunggak
+  paid_amount numeric(15, 2) not null default 0 check (paid_amount >= 0),   -- yang sudah dibayar
+  status text not null default 'belum' check (status in ('belum', 'sebagian', 'lunas', 'bebas')),
+  date date not null default current_date,                                   -- tanggal tunggakan / jatuh tempo
+  paid_date date,                                                            -- tanggal status terakhir diubah
+  entry_id uuid references public.mo_org_entries (id) on delete set null,   -- uang masuk kas dari pelunasan
+  note text not null default '' check (char_length(note) <= 200),
+  created_at timestamptz not null default now(),
+  constraint mo_org_dues_status_ok check (
+    (status <> 'belum' or paid_amount = 0) and (status <> 'lunas' or paid_amount = amount)
+    and (status <> 'sebagian' or (paid_amount > 0 and paid_amount < amount)) and paid_amount <= amount)
+);
+create index if not exists mo_org_dues_org on public.mo_org_dues (org_id, date);
+create or replace function public.mo_owns_entry(p uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select p is null or exists (select 1 from public.mo_org_entries where id = p and user_id = auth.uid());
+$$;
+revoke all on function public.mo_owns_entry(uuid) from public, anon;
+grant execute on function public.mo_owns_entry(uuid) to authenticated;
+alter table public.mo_org_dues enable row level security;
+drop policy if exists mo_org_dues_own on public.mo_org_dues;
+create policy mo_org_dues_own on public.mo_org_dues for all to authenticated
+  using (user_id = (select auth.uid()) and (select public.mo_is_active()))
+  with check (user_id = (select auth.uid()) and (select public.mo_is_active()) and public.mo_owns_org(org_id)
+    and public.mo_owns_member(member_id) and (bill_id is null or public.mo_owns_bill(bill_id)) and public.mo_owns_entry(entry_id));
+
 -- ---------------------------------------------------------------- Link laporan hanya-lihat untuk anggota instansi
 -- Pemilik membuat token acak; siapa pun yang memegang link bisa MELIHAT laporan kas instansi itu tanpa login.
 create table if not exists public.mo_report_shares (
@@ -616,7 +650,9 @@ begin
     'entries', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'org_id', org_id, 'kind', kind, 'source', source, 'category', category, 'amount', amount, 'date', date, 'note', note, 'member_id', member_id, 'created_at', created_at)), '[]'::jsonb) from public.mo_org_entries where org_id = v_org.id),
     'bills', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'org_id', org_id, 'name', name, 'kind', kind, 'amount', amount, 'day', day, 'every_months', every_months, 'start_month', start_month, 'active', active)), '[]'::jsonb) from public.mo_bills where org_id = v_org.id and kind = 'iuran'),
     'payments', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'bill_id', p.bill_id, 'period', p.period, 'member_id', p.member_id, 'amount', p.amount, 'date', p.date)), '[]'::jsonb)
-                 from public.mo_bill_payments p join public.mo_bills b on b.id = p.bill_id where b.org_id = v_org.id and b.kind = 'iuran')
+                 from public.mo_bill_payments p join public.mo_bills b on b.id = p.bill_id where b.org_id = v_org.id and b.kind = 'iuran'),
+    'dues', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'org_id', org_id, 'member_id', member_id, 'bill_id', bill_id, 'amount', amount, 'paid_amount', paid_amount, 'status', status, 'date', date, 'paid_date', paid_date, 'note', note)), '[]'::jsonb)
+             from public.mo_org_dues where org_id = v_org.id)
   );
 end $$;
 revoke all on function public.mo_public_report(text) from public;
