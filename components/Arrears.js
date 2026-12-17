@@ -21,6 +21,7 @@ export function ArrearsTab({ org, members, onTalangan }) {
   const data = useData()
   const [view, setView] = useState('nunggak')
   const [modal, setModal] = useState(null)
+  const [checking, setChecking] = useState(false)
   const A = useMemo(() => arrears(org.id, { members: data.orgMembers, bills: data.bills, payments: data.billPayments, dues: data.orgDues }), [org.id, data.orgMembers, data.bills, data.billPayments, data.orgDues])
   const manual = data.orgDues.filter((d) => d.org_id === org.id).sort((a, b) => String(b.date).localeCompare(String(a.date)))
   const off = data.missing.includes('orgDues')
@@ -44,7 +45,7 @@ export function ArrearsTab({ org, members, onTalangan }) {
         <Segmented value={view} onChange={setView} options={[{ value: 'nunggak', label: 'Menunggak', count: A.count }, { value: 'manual', label: 'Catatan manual', count: manual.length }]} />
         <button className="btn-secondary" onClick={() => setModal({ t: 'due' })} disabled={off}><Plus size={15} /> Catat tunggakan</button>
       </div>
-      {off && <p className="flex items-start gap-2 rounded-lg border border-line bg-[#FDF6E7] px-4 py-3 text-sm"><Info size={16} className="mt-0.5 shrink-0 text-warn" />Pencatatan tunggakan manual belum aktif karena database belum diperbarui. Tunggakan otomatis dari jadwal iuran tetap dihitung.</p>}
+      {off && <p className="flex items-start gap-2 rounded-lg border border-line bg-[#FDF6E7] px-4 py-3 text-sm"><Info size={16} className="mt-0.5 shrink-0 text-warn" /><span className="flex-1">Pencatatan tunggakan manual belum aktif: tabel <code>mo_org_dues</code> belum terbaca dari database. Bila migrasi SQL sudah dijalankan, tekan Periksa lagi. Tunggakan otomatis dari jadwal iuran tetap dihitung.</span><button className="btn-secondary h-8 shrink-0 px-3" onClick={async () => { setChecking(true); await data.reload(); setChecking(false) }} disabled={checking}>{checking ? 'Memeriksa…' : 'Periksa lagi'}</button></p>}
 
       {view === 'nunggak' && (A.rows.length ? (
         <section className="panel overflow-hidden">

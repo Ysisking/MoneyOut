@@ -614,6 +614,8 @@ create policy mo_org_dues_own on public.mo_org_dues for all to authenticated
   using (user_id = (select auth.uid()) and (select public.mo_is_active()))
   with check (user_id = (select auth.uid()) and (select public.mo_is_active()) and public.mo_owns_org(org_id)
     and public.mo_owns_member(member_id) and (bill_id is null or public.mo_owns_bill(bill_id)) and public.mo_owns_entry(entry_id));
+grant select, insert, update, delete on public.mo_org_dues to authenticated;
+revoke all on public.mo_org_dues from anon;
 
 -- ---------------------------------------------------------------- Link laporan hanya-lihat untuk anggota instansi
 -- Pemilik membuat token acak; siapa pun yang memegang link bisa MELIHAT laporan kas instansi itu tanpa login.
@@ -657,3 +659,6 @@ begin
 end $$;
 revoke all on function public.mo_public_report(text) from public;
 grant execute on function public.mo_public_report(text) to anon, authenticated;
+
+-- Segarkan cache skema API agar tabel/fungsi baru langsung terbaca aplikasi.
+notify pgrst, 'reload schema';
